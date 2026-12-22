@@ -1,5 +1,7 @@
 # StarCraft 64 for 3DS
 
+![StarCraft 64 for 3DS](port3ds/banner.png)
+
 An unofficial homebrew port of **StarCraft 64** (Nintendo 64) to the Nintendo 3DS. It is a static recompilation: the
 game's code is translated from MIPS to C and runs natively, on a runtime that replaces the N64's operating system,
 graphics and audio hardware.
