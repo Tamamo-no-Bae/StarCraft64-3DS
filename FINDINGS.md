@@ -460,3 +460,10 @@ HW log + save: work/hw7 (log_full.txt, sc64.fla, sc64_custom.dat = the original 
   An existing dated zip stops the script (released zips are never rewritten).
 - Packed 2026-12-09: 3dsx identical to the SD-card build the user tested; the shipped tools run from an extracted
   copy and rebuild hud.dat / brief.dat byte-identical to the SD files. No CIA (3dsx only).
+
+## GitHub release 2026-12-22
+- Repo: github.com/Tamamo-no-Bae/StarCraft64-3DS (public, this folder; whitelist .gitignore: orig/, gen/, run/, work/,
+  release/ stay local; commits use the noreply address). Release v2026-12-22: sc64.3dsx (identical to the
+  hardware-tested 2026-12-09 build) + the player zip. A fresh clone + own ROM rebuilds the same 3dsx.
+- APP_ICON in port3ds/Makefile must be `:=`: 3ds_rules sets a default before it, so `?=` gives the libctru icon.
+- First run without hud.dat / brief.dat / save checked in Azahar (work/emu83): plain upper screen, all fine.
