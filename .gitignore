@@ -1,0 +1,18 @@
+# Whitelist: the ROM (orig/), the game code translated from it (gen/), saves, dumps and builds are never committed.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/LICENSE
+!/FINDINGS.md
+!/rt/
+!/tools/
+!/port3ds/
+/tools/*
+!/tools/*.py
+!/tools/*.sh
+/port3ds/*
+!/port3ds/Makefile
+!/port3ds/README.txt
+!/port3ds/README_SOURCE.txt
+!/port3ds/icon.png
