@@ -1,5 +1,6 @@
 """Original 256x128 store banner (no game art): planet at dawn, starfield, metal lettering.
-usage: python tools/make_banner.py port3ds/banner.png   (Windows fonts, numpy + Pillow)"""
+usage: python tools/make_banner.py port3ds/banner.png "Starcraft Normal.ttf"   (numpy + Pillow)
+The lettering font is not included: https://www.dafont.com/starcraft.font (free for personal use)."""
 import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -49,11 +50,11 @@ img = img + np.array((255, 214, 160)) * glow[..., None]
 im = Image.fromarray(img.clip(0, 255).astype(np.uint8)).convert('RGBA')
 
 
-def metal(text, font, size, x0, width, y, cols, track=0):
+def metal(text, font, size, x0, width, y, cols, kern={}):
     """bevelled lettering, scaled to `width` picture pixels, top at y"""
     global im
     f = ImageFont.truetype(font, size * S); cur = 0; pos = []
-    for ch in text: pos.append(cur); cur += f.getlength(ch) + track * S
+    for i, ch in enumerate(text): pos.append(cur); cur += f.getlength(ch) + kern.get(text[i:i + 2], 0) * size * S
     m = Image.new('L', (int(cur) + 40, size * S * 2), 0); md = ImageDraw.Draw(m)
     for ch, p in zip(text, pos): md.text((p + 20, 10), ch, font=f, fill=255)
     m = m.crop(m.getbbox()); h = int(m.height * width * S / m.width); m = m.resize((width * S, h), Image.LANCZOS)
@@ -69,8 +70,9 @@ def metal(text, font, size, x0, width, y, cols, track=0):
     return y + h / S
 
 
-F = 'C:/Windows/Fonts/'
-y = metal('STARCRAFT', F + 'ariblk.ttf', 40, 14, 228, 20, [(236, 244, 255), (142, 166, 204), (74, 92, 132), (176, 198, 230)], 1)
-metal('64', F + 'ariblk.ttf', 40, 100, 56, int(y) + 7, [(255, 240, 190), (246, 172, 62), (176, 84, 20), (252, 190, 90)])
+F = sys.argv[2]
+y = metal('starcraft', F, 60, 10, 236, 20, [(240, 247, 255), (150, 176, 214), (80, 102, 146), (182, 204, 236)],
+          {'ta': -.19, 'st': -.02, 'rc': .02, 'cr': .02, 'ra': .02})
+metal('64', F, 60, 97, 64, int(y) + 2, [(255, 240, 190), (246, 172, 62), (190, 96, 26), (252, 190, 90)], {'64': -.03})
 out = im.convert('RGB').resize((256, 128), Image.LANCZOS)
 out.save(sys.argv[1], optimize=True)

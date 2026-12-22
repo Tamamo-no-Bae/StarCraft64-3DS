@@ -74,6 +74,7 @@ Create an empty file `sdmc:/3ds/sc64/debug.txt`, reproduce the problem, and atta
 
 - Tamamo-no-Bae: for creating the port alongside Claude. Most of the code was written by Claude (an LLM), and tested
   on real hardware by Tamamo-no-Bae.
+- Banner lettering: the [Starcraft font](https://www.dafont.com/starcraft.font) from dafont.com.
 
 StarCraft is a trademark of Blizzard Entertainment. This is an unofficial fan project, not affiliated with or endorsed
 by Blizzard or Nintendo. The port's own code is under the [MIT license](LICENSE).
