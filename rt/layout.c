@@ -65,21 +65,18 @@ static const struct { int reg, x0, y0, x1, y1; } ui_blocks[NB] = {
  * game can't change it while the screen thread composes), else from RDRAM.  Same byte layout as RDRAM. */
 static const uint8_t *src_copy;
 void layout_set_source(const void *p) { src_copy = (const uint8_t *)p; }
-static inline uint16_t fbpix(uint32_t fb, int w, int x, int y) {
+static inline uint16_t fbraw(uint32_t fb, int w, int x, int y) {
     uint32_t o = (uint32_t)(y * w + x) * 2;
     return src_copy ? *(const uint16_t *)(src_copy + (o ^ 2)) : MEM_HU(fb + o);
 }
 static inline uint32_t fbword(uint32_t fb, uint32_t o) { return src_copy ? *(const uint32_t *)(src_copy + o) : MEM_WU(fb + o); }
-/* the game cursor (drawn after the HUD) must stay on the bottom screen: its box in 320x240 picture space */
-static int cur_x0, cur_y0, cur_x1, cur_y1;
-static inline int in_cursor(int x, int y) { return x >= cur_x0 && x < cur_x1 && y >= cur_y0 && y < cur_y1; }
-static void cursor_box(void) {
-    int p = MEM_BU(0x800A5B0E) & 3; uint32_t u; float fx, fy;
-    u = MEM_WU(0x800AFDBC + p * 4); memcpy(&fx, &u, 4);
-    u = MEM_WU(0x800AFDC4 + p * 4); memcpy(&fy, &u, 4);
-    int cx = (int)(fx / 2), cy = (int)(fy / 2);
-    cur_x0 = cx - 3; cur_y0 = cy - 3; cur_x1 = cx + 17; cur_y1 = cy + 17;
-}
+/* the game cursor is the frame's last layer (48x48, over the HUD too): gfx.c keeps the picture under it.  Everything
+ * here reads the picture without the cursor (fbpix); the bottom screen gets only the cursor's own pixels back over
+ * the lifted blocks (it used to keep a box of raw picture around the cursor: bits of the N64 HUD, or a black patch in
+ * the keyed command card area, on the map wherever the cursor rested there, e.g. after setting a rally point) */
+static const uint16_t *cur_pic; static int cur_x, cur_y, cur_h;
+static inline int in_cursor(int x, int y) { return cur_pic && x >= cur_x && x < cur_x + 48 && y >= cur_y && y < cur_y + cur_h; }
+static inline uint16_t fbpix(uint32_t fb, int w, int x, int y) { return in_cursor(x, y) ? cur_pic[(y - cur_y) * 48 + (x - cur_x)] : fbraw(fb, w, x, y); }
 
 /* the advisor / message dialog: a yellow frame whose left edge runs down x~38 over the status block area */
 int layout_dialog_open(uint32_t fb, int w) {
@@ -147,7 +144,7 @@ static int block_box(uint32_t fb, int w, int k, const uint16_t *u, int *bx0, int
     int rw = r->x1 - r->x0, x0 = 999, y0 = 999, x1 = -1, y1 = -1;
     for (int y = ui_blocks[k].y0; y < ui_blocks[k].y1; y++)
         for (int x = ui_blocks[k].x0; x < ui_blocks[k].x1; x++)
-            if (hud_px(k, fbpix(fb, w, x, y), u, (y - r->y0) * rw + (x - r->x0)) && !in_cursor(x, y)) {
+            if (hud_px(k, fbpix(fb, w, x, y), u, (y - r->y0) * rw + (x - r->x0))) {
                 if (x < x0) x0 = x;
                 if (x > x1) x1 = x;
                 if (y < y0) y0 = y;
@@ -172,7 +169,7 @@ static void blit_block(uint16_t *top, uint32_t fb, int w, int k, const uint16_t 
         for (int x = 0; x < dw; x++) {
             int sx = sx0 + x * 100 / sc100, sy = sy0 + y * 100 / sc100;
             uint16_t v = fbpix(fb, w, sx, sy);
-            if (!hud_px(k, v, u, (sy - r->y0) * rw + (sx - r->x0)) || in_cursor(sx, sy)) continue;   /* map / cursor, not HUD */
+            if (!hud_px(k, v, u, (sy - r->y0) * rw + (sx - r->x0))) continue;   /* map / cursor, not HUD */
             if (k == B_CARD && card_key) v = card_bright(v);
             if (k == B_CARD && yellowish(v) && near_arrow(sx, sy)) continue;   /* arrows: 3DS buttons drawn instead */
             int tx = dx + x, ty = dy + y;
@@ -237,7 +234,7 @@ static void card_buttons(uint16_t *top, uint32_t fb, int w, const uint16_t *u, i
         for (int x = bx0; x < bx1; x++) {
             uint16_t v = card_fbpix(fb, w, x, y);
             int r = (v >> 11) & 31, g = (v >> 6) & 31, b = (v >> 1) & 31;
-            if (g >= 16 && r <= 10 && b <= 10 && !near_arrow(x, y) && !in_cursor(x, y) &&
+            if (g >= 16 && r <= 10 && b <= 10 && !near_arrow(x, y) &&
                 hud_px(B_CARD, v, u, (y - hr->y0) * hw + (x - hr->x0))) {   /* HUD pixels only (not green map/units) */ if (x < gx0) gx0 = x; if (x > gx1) gx1 = x; if (y < gy0) gy0 = y; if (y > gy1) gy1 = y; }
         }
     if (gx1 >= 0 && gx1 - gx0 < 16 && gy1 - gy0 < 16) {
@@ -257,7 +254,7 @@ static void blit_status(uint16_t *top, uint32_t fb, int w, const uint16_t *u, in
             int sx = sx0 + x * 100 / sc100, sy = sy0 + y * 100 / sc100;
             if (sx < r->x0 || sx >= r->x1 || sy < r->y0 || sy >= r->y1) continue;
             uint16_t v = fbpix(fb, w, sx, sy);
-            if (u[(sy - r->y0) * rw + (sx - r->x0)] == v || in_cursor(sx, sy)) continue;
+            if (u[(sy - r->y0) * rw + (sx - r->x0)] == v) continue;
             int tx = dx + x, ty = dy + y;
             if (tx >= 0 && tx < status_clip && ty >= 0 && ty < 240) top[ty * 400 + tx] = v;
         }
@@ -333,6 +330,18 @@ static void draw_wire(uint16_t *top, int ut, uint32_t unit, int ox, int oy, int 
         #undef TXT_X
     }
 }
+/* buildings: the N64 shows text only, the PC game the race's advisor.  Their portraits are in the ROM (resources 0x16xx,
+ * 30x28, loaded by os.c on the game thread), drawn like the N64's unit portraits: grey frame, 1.3x, portrait box */
+uint8_t g_advisor_pic[3][30 * 28]; volatile int g_advisor_ok;
+static void advisor_portrait(uint16_t *top, int type) {
+    int a = type >= 106 && type <= 129 ? 0 : type >= 130 && type <= 153 ? 2 : type >= 154 && type <= 175 ? 1 : -1;   /* PC unit ids */
+    if (a < 0 || !g_advisor_ok) return;
+    for (int y = 0; y < 39; y++) for (int x = 0; x < 42; x++) {
+        int sx = x * 32 / 42 - 1, sy = y * 30 / 39 - 1;
+        uint16_t v = sx < 0 || sy < 0 || sx >= 30 || sy >= 28 ? rgb(107, 115, 123) : (uint16_t)(MEM_HU(0x800A5F30 + 2 * g_advisor_pic[a][sy * 30 + sx]) | 1);
+        top[(184 + y) * 400 + 353 + x] = v;
+    }
+}
 /* the console's info panel (centre screen 130..340 x 160..236) and portrait box (352..396 x 182..236):
  * wireframe + hit points left, the N64 status text (name / building lines) and upgrade icons right */
 static void info_panel(uint16_t *top, uint32_t fb, int w, const uint16_t *u, int race) {
@@ -354,7 +363,10 @@ static void info_panel(uint16_t *top, uint32_t fb, int w, const uint16_t *u, int
     status_clip = 340;
     blit_status(top, fb, w, u, 16, 13, 120, 25, tx, 162, 100);                 /* name / "Units: n" */
     if (portrait) { status_clip = 400; blit_status(top, fb, w, u, 16, 25, 49, 56, 353, 184, 130); status_clip = 340; }   /* portrait -> portrait box */
-    else blit_status(top, fb, w, u, 16, 25, 120, 56, tx, 174, 100);           /* building: its text lines */
+    else {
+        blit_status(top, fb, w, u, 16, 25, 120, 56, tx, 174, 100);           /* building: its text lines */
+        if (single && (unit >> 23) == 0x100) advisor_portrait(top, MEM_HU(unit + 0x64));
+    }
     /* training queue (building producing): a progress bar frame (17..67 x 56..62) and slots 2..5 below it (16..36,
      * 21 px apart from y 64) -> top of the upper screen, between the controls box and the resources */
     int queue = status_hud(fb, w, u, 60, 56) && status_hud(fb, w, u, 60, 62) && status_hud(fb, w, u, 67, 59);
@@ -381,7 +393,7 @@ static void info_panel(uint16_t *top, uint32_t fb, int w, const uint16_t *u, int
 int layout_compose(uint32_t fb, int w, int h, uint16_t *bottom, uint16_t *top) {
     extern int g_cur_ovl; extern int build_box_open(void);
     int ingame = 0, game = g_cur_ovl == 1 && w <= 320;
-    if (game) cursor_box();
+    cur_pic = game ? gfx_cursor_under(fb, &cur_x, &cur_y, &cur_h) : NULL;
     const uint16_t *under[NB] = {0};
     if (w <= 320) {
         for (int y = 0; y < 240 && y < h; y++) {
@@ -531,7 +543,7 @@ int layout_compose(uint32_t fb, int w, int h, uint16_t *bottom, uint16_t *top) {
         int rw = r->x1 - r->x0;
         for (int y = ui_blocks[k].y0; y < ui_blocks[k].y1; y++)
             for (int x = ui_blocks[k].x0; x < ui_blocks[k].x1; x++)
-                if (!in_cursor(x, y)) bottom[y * 320 + x] = u[(y - r->y0) * rw + (x - r->x0)];
+                if (!in_cursor(x, y) || fbraw(fb, w, x, y) == fbpix(fb, w, x, y)) bottom[y * 320 + x] = u[(y - r->y0) * rw + (x - r->x0)];
     }
     return ingame;
 }

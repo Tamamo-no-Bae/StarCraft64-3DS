@@ -8,3 +8,5 @@ int gfx_hud_filled(uint32_t fb, int region);   /* the region was filled with HUD
 #define HUD_CARD_KEY 0x0001u   /* opaque black */
 void gfx_hud_invalidate(void);
 int gfx_hud_box(uint32_t fb, int region, HudRect *out);   /* content box of the layer (0 if empty) */
+
+const uint16_t *gfx_cursor_under(uint32_t fb, int *x, int *y, int *h);   /* 48-wide picture under the cursor layer, or NULL */

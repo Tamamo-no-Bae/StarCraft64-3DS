@@ -69,7 +69,7 @@ static FILE *romfp; static uint32_t romsize;
 #define PAGE 0x10000
 #define NPAGES 96
 static uint8_t *pages; static int32_t page_id[NPAGES]; static uint32_t page_age[NPAGES], age_ctr;
-static LightLock rom_lock;
+static LightLock rom_lock; static unsigned rom_errors;
 uint32_t plat_rom_size(void) { return romsize; }
 static uint8_t *rom_page(uint32_t pid) {
     int best = 0;
@@ -78,9 +78,29 @@ static uint8_t *rom_page(uint32_t pid) {
         if (page_age[i] < page_age[best]) best = i;
     }
     uint8_t *p = pages + (size_t)best * PAGE;
-    fseek(romfp, (long)pid * PAGE, SEEK_SET);
-    size_t n = fread(p, 1, PAGE, romfp);
-    if (n < PAGE) memset(p + n, 0, PAGE - n);
+    /* a failed or short SD read must not stay in the cache: everything loaded from that page would be wrong from then
+     * on (sprites turning into other data).  Checked, retried, the file reopened; a page is cached only when complete */
+    uint32_t off = pid * PAGE, want = romsize - off < PAGE ? romsize - off : PAGE;
+    page_id[best] = -1;
+    for (int tries = 0; ; tries++) {
+        size_t n = 0;
+#ifdef TEST_ROMFAIL   /* test build: every 9th page read fails */
+        { static int k; if (++k % 9 == 0) { memset(p, 0xEE, want); goto failed; } }
+#endif
+        if (romfp && fseek(romfp, (long)off, SEEK_SET) == 0) n = fread(p, 1, want, romfp);
+        if (n == want) { if (tries) plat_log("ROM read ok after %d retries (page %lX)", tries, (unsigned long)pid); break; }
+#ifdef TEST_ROMFAIL
+failed:
+#endif
+        rom_errors++;
+        plat_log("ROM read error: page %lX got %u of %lu bytes, try %d", (unsigned long)pid, (unsigned)n, (unsigned long)want, tries);
+        svcSleepThread(tries < 5 ? 20000000LL : 250000000LL);
+        if (romfp) fclose(romfp);
+        romfp = fopen(BASE_DIR "sc64.z64", "rb");
+        if (romfp) setvbuf(romfp, NULL, _IONBF, 0);
+        if (tries >= 40) plat_fatal("SD card: can't read sc64.z64");
+    }
+    if (want < PAGE) memset(p + want, 0, PAGE - want);
     page_id[best] = pid; page_age[best] = ++age_ctr;
     return p;
 }
@@ -219,7 +239,8 @@ void plat_audio_push(const int16_t *fr, int n, int rate) {
 /* ---------------------------------------------------------------- input */
 static volatile u32 keys_held; static volatile circlePosition cpad;
 typedef struct { long frame; uint16_t b; int8_t x, y; } InEv;
-static InEv in_ev[512]; static int n_in;
+static InEv in_ev[2048]; static int n_in;
+static struct { long frame; int down, x, y; } tc_ev[2048]; static int n_tc;   /* test script taps: "frame T x y" / "frame U" */
 void plat_read_pad(PadState *p) {
     if (n_in) {   /* test input script (input.txt): "frame buttonshex x y" */
         memset(p, 0, sizeof *p);
@@ -271,7 +292,10 @@ int main(int argc, char **argv) {
         FILE *f = fopen(BASE_DIR "shots.txt", "r"); char ln[64];
         if (f) { while (fgets(ln, sizeof ln, f)) { long v; if (sscanf(ln, "quit %ld", &v) == 1) quit_at = v; else if (sscanf(ln, "%ld", &v) == 1 && nshots < 64) shot_at[nshots++] = (uint32_t)v; } fclose(f); mkdir(BASE_DIR "shots", 0777); }
         f = fopen(BASE_DIR "input.txt", "r");
-        if (f) { while (n_in < 512 && fgets(ln, sizeof ln, f)) { long fr; unsigned b; int x = 0, y = 0; if (sscanf(ln, "%ld %x %d %d", &fr, &b, &x, &y) >= 2) { in_ev[n_in].frame = fr; in_ev[n_in].b = (uint16_t)b; in_ev[n_in].x = (int8_t)x; in_ev[n_in].y = (int8_t)y; n_in++; } } fclose(f); }
+        if (f) { while (n_in < 2048 && n_tc < 2048 && fgets(ln, sizeof ln, f)) { long fr; unsigned b; int x = 0, y = 0; char ch;
+            if (sscanf(ln, "%ld T %d %d", &fr, &x, &y) == 3) { tc_ev[n_tc].frame = fr; tc_ev[n_tc].down = 1; tc_ev[n_tc].x = x; tc_ev[n_tc].y = y; n_tc++; continue; }
+            if (sscanf(ln, "%ld %c", &fr, &ch) == 2 && ch == 'U') { tc_ev[n_tc].frame = fr; tc_ev[n_tc].down = 0; n_tc++; continue; }
+            if (sscanf(ln, "%ld %x %d %d", &fr, &b, &x, &y) >= 2) { in_ev[n_in].frame = fr; in_ev[n_in].b = (uint16_t)b; in_ev[n_in].x = (int8_t)x; in_ev[n_in].y = (int8_t)y; n_in++; } } fclose(f); }
     }
     romfp = fopen(BASE_DIR "sc64.z64", "rb");
     if (!romfp) {
@@ -279,6 +303,7 @@ int main(int argc, char **argv) {
         while (aptMainLoop()) { hidScanInput(); if (hidKeysDown() & KEY_START) break; gspWaitForVBlank(); }
         gfxExit(); return 0;
     }
+    setvbuf(romfp, NULL, _IONBF, 0);   /* whole 64 KB pages are read: no stdio buffer in between */
     fseek(romfp, 0, SEEK_END); romsize = (uint32_t)ftell(romfp); fseek(romfp, 0, SEEK_SET);
     pages = malloc((size_t)NPAGES * PAGE);
     for (int i = 0; i < NPAGES; i++) page_id[i] = -1;
@@ -310,6 +335,8 @@ int main(int argc, char **argv) {
         if (test_quit) break;
         circlePosition c; hidCircleRead(&c); cpad = c;
         { touchPosition tp; hidTouchRead(&tp); int down = (keys_held & KEY_TOUCH) != 0;
+          
+          if (n_tc) { static int ti, td, tx, ty; while (ti < n_tc && (long)g_vi_count >= tc_ev[ti].frame) { td = tc_ev[ti].down; if (td) { tx = tc_ev[ti].x; ty = tc_ev[ti].y; } ti++; break; } down = td; tp.px = (u16)tx; tp.py = (u16)ty; }
           input_touch(down, tp.px, tp.py, (keys_held & KEY_L) != 0); input_l((keys_held & KEY_L) != 0); }
         if (fatal_flag) { printf("\nFATAL: %s\n", fatal_msg); fatal_flag = 0; }
         if (frame_ready) {
@@ -332,7 +359,7 @@ int main(int argc, char **argv) {
       for (int i = 0; i < 100 && blit_busy; i++) svcSleepThread(10000000LL);
       /* the screen thread (core 1) ends before the shutdown (it could still be composing a picture) */
       if (blit_thr) { blit_exit = 1; LightSemaphore_Release(&blit_sem, 1); threadJoin(blit_thr, 1000000000ULL); threadFree(blit_thr); blit_thr = NULL; } }
-    plat_log("exit (audio drops %u underruns %u)", a_drops, a_underruns);
+    plat_log("exit (audio drops %u underruns %u, ROM read errors %u)", a_drops, a_underruns, rom_errors);
     if (test_quit) plat_log("done");
     if (logfp) fclose(logfp);
     if (audio_ok) ndspExit();

@@ -340,6 +340,23 @@ static HudRect hud_box[2][GFX_NHUD];   /* content box: pixels the layer changed 
 static int hud_filled[2][GFX_NHUD];    /* the region was filled with HUD_CARD_KEY before the layer */
 static int hud_taken[GFX_NHUD];
 static int hud_cur_slot = -1, hud_cur_reg = -1;
+/* the game cursor: the frame's last layer, a 48x48 background over everything (HUD included).  The picture under it is
+ * saved before it is drawn, so the two-screen layout can take the HUD without the cursor and the map with it */
+static uint16_t cur_pre[2][48 * 50]; static int cur_px[2], cur_py[2], cur_ph[2]; static uint32_t cur_fb[2]; static int cur_slot;
+static void cursor_check_bg(int fx0, int fy0, int fw, int fh) {
+    if (cimg_width != 320 || cimg_siz != 2 || fw != 48 || fh < 46 || fh > 50) return;
+    int s = cur_fb[0] == cimg_addr ? 0 : cur_fb[1] == cimg_addr ? 1 : (cur_slot ^= 1);
+    cur_fb[s] = cimg_addr; cur_px[s] = fx0; cur_py[s] = fy0; cur_ph[s] = fh;
+    for (int y = 0; y < fh; y++) for (int x = 0; x < 48; x++) {
+        int px = fx0 + x, py = fy0 + y;
+        cur_pre[s][y * 48 + x] = px >= 0 && px < 320 && py >= 0 && py < 240 ? MEM_HU(cimg_addr + (uint32_t)(py * 320 + px) * 2) : 0;
+    }
+}
+const uint16_t *gfx_cursor_under(uint32_t fb, int *x, int *y, int *h) {
+    fb = (fb & 0x7FFFFF) | 0x80000000u;
+    for (int s = 0; s < 2; s++) if (cur_fb[s] == fb && cur_ph[s]) { *x = cur_px[s]; *y = cur_py[s]; *h = cur_ph[s]; return cur_pre[s]; }
+    return NULL;
+}
 static int hud_check_bg(int fx0, int fy0, int fw, int fh) {
     hud_cur_reg = -1;
     if (cimg_width != 320 || cimg_siz != 2) return -1;
@@ -404,7 +421,7 @@ int gfx_hud_filled(uint32_t fb, int region) {
     for (int s = 0; s < 2; s++) if (hud_fb[s] == fb && hud_valid[s][region]) return hud_filled[s][region];
     return 0;
 }
-void gfx_hud_invalidate(void) { memset(hud_valid, 0, sizeof hud_valid); }
+void gfx_hud_invalidate(void) { memset(hud_valid, 0, sizeof hud_valid); cur_ph[0] = cur_ph[1] = 0; }
 
 /* ---------------------------------------------------------------- rectangles */
 static void fill_rect(int x0, int y0, int x1, int y1) {
@@ -1135,7 +1152,7 @@ static void draw_bg_inner(uint32_t a, int scaled) {
     int bpp = siz == 0 ? 4 : 8 << (siz - 1);
     int ct = CYCLE_TYPE;
     if (!scaled && iw == 640 && ih == 480 && bpp == 8 && fmt == 2) brief_swap(ptr);
-    { extern int g_cur_ovl; if (g_cur_ovl == 1) hud_check_bg(fx0, fy0, fw, fh); }
+    { extern int g_cur_ovl; if (g_cur_ovl == 1) { hud_check_bg(fx0, fy0, fw, fh); cursor_check_bg(fx0, fy0, fw, fh); } }
     rdp_cost(frameW >> 2, frameH >> 2, ct, (oml >> 14) & 1);
     g_rdp_qclk += (uint64_t)(frameW >> 2) * (frameH >> 2) * bpp / 16;   /* texture loads */
     if (cimg_width >= 640 && cimg_siz == 2 && fw * fh >= 20000 &&
@@ -1240,6 +1257,12 @@ int gfx_skip(uint32_t task, int first) {
         int d = s ^ 1;
         hud_fb[d] = cimg; memcpy(hud_valid[d], hud_valid[s], sizeof hud_valid[d]);
         memcpy(hud_under[d], hud_under[s], sizeof hud_under[d]); memcpy(hud_box[d], hud_box[s], sizeof hud_box[d]);
+        memcpy(hud_filled[d], hud_filled[s], sizeof hud_filled[d]);
+    }
+    s = cur_fb[0] == last_frame_cimg ? 0 : cur_fb[1] == last_frame_cimg ? 1 : -1;
+    if (s >= 0) {
+        int d = s ^ 1;
+        cur_fb[d] = cimg; cur_px[d] = cur_px[s]; cur_py[d] = cur_py[s]; cur_ph[d] = cur_ph[s]; memcpy(cur_pre[d], cur_pre[s], sizeof cur_pre[d]);
     }
     last_frame_cimg = cimg;
     return 1;
@@ -1248,7 +1271,7 @@ int gfx_skip(uint32_t task, int first) {
 static void gfx_run2(uint32_t task);
 void gfx_run(uint32_t task) {
     { static long at = -2; if (at == -2) { const char *e = getenv("SC_DLDUMP"); at = e ? atol(e) : -1; }
-      g_dldump = at >= 0 && (long)g_vi_count >= at && (long)g_vi_count < at + 2; }
+      g_dldump = at >= 0 && (long)g_vi_count >= at && (long)g_vi_count < at + 6; }
     { static int init; if (!init) { init = 1; g_nofast = getenv("SC_NOFAST") != NULL; } }
     { extern int os_is_display_fb(uint32_t); uint32_t c; int w; if (task_frame(task, &c, &w) && os_is_display_fb(c)) { last_frame_cimg = c; last_frame_w = w;
         for (int i = 0; i < 200 && plat_fb_busy(c); i++) plat_sleep_us(250); } }   /* core 1 still shows it from there */
@@ -1356,7 +1379,7 @@ static void gfx_run2(uint32_t task) {
         case 0xFF: cimg_siz = (w0 >> 19) & 3; cimg_width = (w0 & 0xFFF) + 1; cimg_addr = segaddr(w1);
             /* a new picture in this framebuffer: HUD layers saved for its previous picture are stale
              * (e.g. the pause menu draws no HUD) */
-            for (int s2 = 0; s2 < 2; s2++) if (hud_fb[s2] == cimg_addr) memset(hud_valid[s2], 0, sizeof hud_valid[s2]);
+            for (int s2 = 0; s2 < 2; s2++) { if (hud_fb[s2] == cimg_addr) memset(hud_valid[s2], 0, sizeof hud_valid[s2]); if (cur_fb[s2] == cimg_addr) cur_ph[s2] = 0; }
             break;
         default:
             if (!g_unknown[op]++) { plat_log("gfx: unhandled opcode %02X (%08X %08X) at %08X", op, w0, w1, cmdaddr); ring_dump("opcode"); }

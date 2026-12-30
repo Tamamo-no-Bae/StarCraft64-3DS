@@ -467,3 +467,24 @@ HW log + save: work/hw7 (log_full.txt, sc64.fla, sc64_custom.dat = the original 
   hardware-tested 2026-12-09 build) + the player zip. A fresh clone + own ROM rebuilds the same 3dsx.
 - APP_ICON in port3ds/Makefile must be `:=`: 3ds_rules sets a default before it, so `?=` gives the libctru icon.
 - First run without hud.dat / brief.dat / save checked in Azahar (work/emu83): plain upper screen, all fine.
+
+## Tenth hardware report (2026-12-30): advisor portraits, garbled graphics
+- Portraits: the N64 shows no portrait for buildings (text only; not a port bug). Group 0x16 = 95 unit portraits,
+  30x28 CI8 in the game palette (RGBA5551 at 800A5F30): 0x18 Adjutant, 0x2A Aldaris, 0x43/0x44 Overmind. os.c loads the
+  three on the game thread (80064EFC(id, dest)) once per run, layout.c advisor_portrait() draws them for single
+  buildings by race (unit type +0x64: 106-129 / 130-153 / 154-175) when the N64 shows no trained unit there.
+  Group 0x11 = cursors.
+- Garbled graphics, three causes found in the port:
+  1. Cursor over a lifted panel area: layout kept a 20x20 box of raw picture around the cursor, so bits of the N64
+     HUD (supply icon, status text) or a black patch (keyed command card) stayed on the map where the cursor
+     rested, e.g. after setting a rally point. The cursor is the frame's last layer (48x48 BG_1CYC): gfx.c now saves
+     the picture under it (gfx_cursor_under), panels are read without it, the bottom screen gets only its own pixels.
+  2. gfx_skip() (skipped frames) did not copy hud_filled with the other HUD data.
+  3. 3DS only: a failed/short SD read of a ROM page was zero-filled (or read from the wrong place when fseek failed)
+     and cached as good; everything loaded from that 64 KB page was wrong from then on. Reads are now checked,
+     retried (file reopened) and only complete pages cached; errors are logged ("ROM read error", total on exit).
+     Not seen in a log so far (the old build did not check). -DTEST_ROMFAIL makes every 9th read fail.
+- Ruled out: game heap (4.4 MB free in the late-game save; sprites stay right even with it starved to 20 KB,
+  the purge 80064944 works), texture reload skipping (always reloads), sprite drawing (done by the game's CPU code).
+- Debug (PC): SC_MEMLOG=1, SC_HOG="vi keep", SC_TURBO="vi k" (clock k times faster: 13 game minutes in ~3), SC_RESDUMP=
+  "vi group" (BOLT group to res_GGII.bin). 3DS input.txt takes "frame T x y" / "frame U" like the PC scripts.

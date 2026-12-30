@@ -31,7 +31,7 @@ static int g_fbw = 320, g_fbh = 240;
 static volatile int g_newframe;
 static char g_shots[1024];
 typedef struct { long frame; int down, x, y, l; } TouchEv;   /* input script: "frame T x y", "frame TL x y", "frame U" */
-static TouchEv g_tev[1024]; static int g_ntev;
+static TouchEv g_tev[8192]; static int g_ntev;
 typedef struct { long frame; uint32_t addr; uint16_t val; } Poke;   /* input script: "frame P addr value" (halfword) */
 static Poke g_poke[1024]; static int g_npoke;
 
@@ -332,7 +332,7 @@ int main(int argc, char **argv) {
         while (in && fgets(ln, sizeof ln, in) && g_nin < 4096) {
             long fr; unsigned b; int x = 0, y = 0;
             if (ln[0] == '#') continue;
-            { long fr; int x, y; if (g_ntev < 1024) {
+            { long fr; int x, y; if (g_ntev < 8192) {
                 if (sscanf(ln, "%ld TL %d %d", &fr, &x, &y) == 3) { g_tev[g_ntev++] = (TouchEv){fr, 1, x, y, 1}; continue; }
                 if (sscanf(ln, "%ld T %d %d", &fr, &x, &y) == 3) { g_tev[g_ntev++] = (TouchEv){fr, 1, x, y, 0}; continue; }
                 char lu[3]; if (sscanf(ln, "%ld L%2[DU]", &fr, lu) == 2) { g_tev[g_ntev++] = (TouchEv){fr, lu[0] == 'D' ? 2 : 3, 0, 0, 0}; continue; }

@@ -282,10 +282,16 @@ static uint64_t g_t0;
 /* fast forward (A tapped during the boot logos, rt/input.c): the emulated clock runs 32x, more retraces per check */
 volatile int g_ffwd;
 /* sleeps measured on the emulated clock: shorter while it runs fast */
-static void sleep_emu(uint64_t us) { plat_sleep_us(g_ffwd ? us / 32 + 1 : us); }
+static int g_turbo;   /* PC soak tests: SC_TURBO="vi k" = the emulated clock runs k times faster from that retrace on */
+static void sleep_emu(uint64_t us) { plat_sleep_us(g_ffwd ? us / 32 + 1 : g_turbo > 1 ? us / g_turbo + 1 : us); }
 static uint64_t now_us(void) {
     static uint64_t last, extra; uint64_t t = plat_time_us();
     if (g_ffwd && last && t > last) extra += (t - last) * 31;
+#ifndef __3DS__
+    static long tv = -1; static int tk;
+    if (tv < 0) { tv = 0; if (getenv("SC_TURBO")) sscanf(getenv("SC_TURBO"), "%ld %d", &tv, &tk); }
+    if (tk > 1 && g_vi_count >= (uint64_t)tv) { g_turbo = tk; if (last && t > last && !g_ffwd) extra += (t - last) * (tk - 1); }
+#endif
     last = t;
     return t - g_t0 + extra;
 }
@@ -592,6 +598,59 @@ void f_8009D598(Ctx *c) { /* osContGetReadData(pad[4]) */
     PadState p; plat_read_pad(&p);
     { extern uint32_t g_pad_sp, g_pad_ra; g_pad_sp = (uint32_t)c->r[29]; g_pad_ra = (uint32_t)c->r[31]; }
     input_apply(&p);
+    {   /* the advisors' portraits for the layout (buildings have none on the N64): once per game, on the game thread */
+        extern int g_cur_ovl; extern uint8_t g_advisor_pic[3][30 * 28]; extern volatile int g_advisor_ok;
+        static uint64_t from; static int busy_ovl;
+        if (g_cur_ovl != 1) busy_ovl = 0;
+        else if (!busy_ovl) { busy_ovl = 1; from = g_vi_count + 30; }
+        else if (!g_advisor_ok && g_vi_count >= from) {
+            static const uint16_t id[3] = {0x1618, 0x162A, 0x1643};   /* Adjutant, Aldaris, Overmind (30x28 CI8, game palette) */
+            int ok = 1;
+            for (int i = 0; i < 3; i++) {
+                Ctx t = *c; uint32_t buf = ((uint32_t)c->r[29] - 0x600) & ~15u;
+                t.r[29] = (int32_t)(buf - 0x200); t.r[4] = id[i]; t.r[5] = (int32_t)buf;
+                rec_call_ind(&t, 0x80064EFC);   /* load resource id, copy it to a1, release it */
+                if (!(uint32_t)t.r[2]) ok = 0;
+                for (int k = 0; k < 30 * 28; k++) g_advisor_pic[i][k] = MEM_BU(buf + k);
+            }
+            if (ok) g_advisor_ok = 1; else from = g_vi_count + 300;
+        }
+    }
+#ifndef __3DS__
+    {   /* debug: SC_RESDUMP="vi group" writes every resource of a BOLT group (unpacked) to res_GGII.bin */
+        static long rv = -1; static unsigned rg;
+        if (rv < 0) { rv = 0; if (getenv("SC_RESDUMP")) sscanf(getenv("SC_RESDUMP"), "%ld %x", &rv, &rg); }
+        if (rv && g_vi_count >= (uint64_t)rv) {
+            rv = 0;
+            { Ctx t = *c; t.r[29] = (int32_t)(((uint32_t)c->r[29] - 0x800) & ~7u); t.r[4] = rg << 8; rec_call_ind(&t, 0x80064D60); }   /* reads the group's directory */
+            for (unsigned i = 0; i < 256; i++) {
+                Ctx t = *c; t.r[29] = (int32_t)(((uint32_t)c->r[29] - 0x800) & ~7u);
+                t.r[4] = MEM_W(0x800C0960); t.r[5] = rg << 8 | i; rec_call_ind(&t, 0x8009398C); uint32_t n = (uint32_t)t.r[2];
+                if (!n || n > 0x100000) continue;
+                t.r[4] = rg << 8 | i; rec_call_ind(&t, 0x80064D60); uint32_t q = (uint32_t)t.r[2];
+                if ((q >> 23) != 0x100) continue;
+                char nm[32]; sprintf(nm, "res_%04X.bin", rg << 8 | i); FILE *f = fopen(nm, "wb"); if (!f) break;
+                for (uint32_t k = 0; k < n; k++) fputc(MEM_BU(q + k), f);
+                fclose(f);
+            }
+        }
+    }
+#endif
+#ifndef __3DS__
+    {   /* debug: SC_MEMLOG=1 logs the game heap's largest free block, SC_HOG="vi keep" takes all of it but `keep` bytes */
+        static int on = -1; static long hv, hk; static uint64_t nx;
+        if (on < 0) { on = getenv("SC_MEMLOG") != NULL; if (getenv("SC_HOG")) sscanf(getenv("SC_HOG"), "%ld %ld", &hv, &hk); }
+        if ((on || hv) && g_vi_count >= nx) {
+            nx = g_vi_count + 60;
+            Ctx t = *c; t.r[29] = (int32_t)(((uint32_t)c->r[29] - 0x400) & ~7u);
+            t.r[4] = 1; rec_call_ind(&t, 0x80091DB4); int32_t big = (int32_t)t.r[2];
+            if (hv && g_vi_count >= (uint64_t)hv) {
+                if (big > hk + 64) { t.r[4] = big - hk - 32; rec_call_ind(&t, 0x800914C0); plat_log("hog: largest %d, took %d -> %08X", big, (int)(big - hk - 32), (uint32_t)t.r[2]); }
+                else hv = 0;
+            } else if (on) plat_log("heap: largest free %d (vi %llu)", big, (unsigned long long)g_vi_count);
+        }
+    }
+#endif
     { extern int g_deselect_req, g_cur_ovl;
       if (g_deselect_req) {
           g_deselect_req = 0;
