@@ -376,3 +376,17 @@ void *plat_load_file(const char *name, uint32_t *size) {
     if (size) *size = (uint32_t)n;
     return b;
 }
+
+/* one caller (the layout), one file at a time */
+int plat_read_at(const char *name, uint32_t off, void *buf, int n) {
+    static FILE *f; static char cur[32];
+    if (!f || strcmp(cur, name)) {
+        char p[128]; snprintf(p, sizeof p, BASE_DIR "%s", name);
+        if (f) fclose(f);
+        f = fopen(p, "rb"); if (!f) return -1;
+        setvbuf(f, NULL, _IONBF, 0);
+        snprintf(cur, sizeof cur, "%s", name);
+    }
+    for (int t = 0; t < 3; t++) if (fseek(f, (long)off, SEEK_SET) == 0 && (int)fread(buf, 1, n, f) == n) return n;
+    return 0;
+}

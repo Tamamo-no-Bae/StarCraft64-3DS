@@ -438,3 +438,30 @@ void f_8003E7A4(Ctx *c) {
     if (!MEM_BU(0x800AFA70)) call(c, f_8001A12C, 0x8003E87C, s0, 0, 0);
     c->r[29] = (int32_t)sp0; c->r[31] = (int32_t)ra0;
 }
+
+/* 8007A670(unit, duration, alert, kind): called with every unit voice line.  On the N64 only the alert part is left
+ * (minimap ping + the unit's flash); the PC game animates the unit's portrait here.  Same behaviour, plus: who speaks
+ * is remembered for the upper screen's portrait (rt/layout.c). */
+volatile uint32_t g_talk_unit; volatile uint64_t g_talk_vi; volatile int g_talk_len;
+void f_8007A5F4(Ctx *c); void f_800375C8(Ctx *c);
+void f_8007A670(Ctx *c) {
+    uint32_t sp0 = (uint32_t)c->r[29], ra0 = (uint32_t)c->r[31], unit = (uint32_t)c->r[4], kind = (uint32_t)c->r[7] & 0xFF;
+    int alert = c->r[6] & 0xFF;
+    if (unit) {
+        g_talk_unit = unit; g_talk_len = c->r[5]; g_talk_vi = g_vi_count;
+#ifndef __3DS__
+        if (getenv("SC_TALKLOG")) plat_log("talk: unit %08X type %d len %d alert %d kind %u", unit, MEM_HU(unit + 0x64), (int)c->r[5], alert, kind);
+#endif
+    }
+    if (MEM_BU(0x800FD444) || !unit || !alert) return;
+    c->r[29] = (int32_t)(sp0 - 32);
+    uint32_t p = 0, spr = MEM_WU(unit + 12);
+    if (MEM_BU(0x800AFEFC) && (uint32_t)MEM_WU(0x800B00FC) != MEM_BU(unit + 76) && (uint32_t)MEM_WU(0x800B0100) == MEM_BU(unit + 76)) p = 1;
+    MEM_W(0x800C6BF0 + 4 * p) = (int32_t)unit;
+    call(c, f_8007A5F4, 0x8007A70C, p, (uint32_t)(int32_t)MEM_H(spr + 20), (uint32_t)(int32_t)MEM_H(spr + 22));
+    MEM_B(unit + 138) = 8; MEM_B(unit + 139) = (int8_t)kind;
+    spr = MEM_WU(unit + 12);
+    c->r[7] = (int32_t)kind;
+    call(c, f_800375C8, 0x8007A754, p, (uint32_t)(int32_t)MEM_H(spr + 20), (uint32_t)(int32_t)MEM_H(spr + 22));
+    c->r[29] = (int32_t)sp0; c->r[31] = (int32_t)ra0;
+}

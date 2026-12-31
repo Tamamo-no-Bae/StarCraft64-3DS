@@ -36,3 +36,4 @@ void plat_aux_write(const void *buf, int len);
 
 /* optional data file next to the game (PC: current dir, 3DS: sdmc:/3ds/sc64/); malloc'd, NULL if missing */
 void *plat_load_file(const char *name, uint32_t *size);
+int plat_read_at(const char *name, uint32_t off, void *buf, int n);   /* part of a data file (kept open); bytes read, -1 = no file */

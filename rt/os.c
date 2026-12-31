@@ -598,22 +598,22 @@ void f_8009D598(Ctx *c) { /* osContGetReadData(pad[4]) */
     PadState p; plat_read_pad(&p);
     { extern uint32_t g_pad_sp, g_pad_ra; g_pad_sp = (uint32_t)c->r[29]; g_pad_ra = (uint32_t)c->r[31]; }
     input_apply(&p);
-    {   /* the advisors' portraits for the layout (buildings have none on the N64): once per game, on the game thread */
-        extern int g_cur_ovl; extern uint8_t g_advisor_pic[3][30 * 28]; extern volatile int g_advisor_ok;
+    {   /* the ROM's unit portraits (resources 0x16xx, 30x28 CI8 in the game palette) for the layout, where the N64 draws
+         * none (buildings, groups): the one it asks for is loaded here, on the game thread */
+        extern int g_cur_ovl; extern uint8_t g_romport_pic[30 * 28]; extern volatile int g_romport_want, g_romport_have;
         static uint64_t from; static int busy_ovl;
-        if (g_cur_ovl != 1) busy_ovl = 0;
+        int want = g_romport_want;
+        if (g_cur_ovl != 1) { busy_ovl = 0; g_romport_want = -1; }
         else if (!busy_ovl) { busy_ovl = 1; from = g_vi_count + 30; }
-        else if (!g_advisor_ok && g_vi_count >= from) {
-            static const uint16_t id[3] = {0x1618, 0x162A, 0x1643};   /* Adjutant, Aldaris, Overmind (30x28 CI8, game palette) */
-            int ok = 1;
-            for (int i = 0; i < 3; i++) {
-                Ctx t = *c; uint32_t buf = ((uint32_t)c->r[29] - 0x600) & ~15u;
-                t.r[29] = (int32_t)(buf - 0x200); t.r[4] = id[i]; t.r[5] = (int32_t)buf;
-                rec_call_ind(&t, 0x80064EFC);   /* load resource id, copy it to a1, release it */
-                if (!(uint32_t)t.r[2]) ok = 0;
-                for (int k = 0; k < 30 * 28; k++) g_advisor_pic[i][k] = MEM_BU(buf + k);
-            }
-            if (ok) g_advisor_ok = 1; else from = g_vi_count + 300;
+        else if (want >= 0 && want != g_romport_have && g_vi_count >= from) {
+            Ctx t = *c; uint32_t buf = ((uint32_t)c->r[29] - 0x600) & ~15u;
+            t.r[29] = (int32_t)(buf - 0x200); t.r[4] = 0x1600 + want; t.r[5] = (int32_t)buf;
+            rec_call_ind(&t, 0x80064EFC);   /* load resource id, copy it to a1, release it */
+            if ((uint32_t)t.r[2]) {
+                g_romport_have = -1; __sync_synchronize();
+                for (int k = 0; k < 30 * 28; k++) g_romport_pic[k] = MEM_BU(buf + k);
+                __sync_synchronize(); g_romport_have = want;
+            } else from = g_vi_count + 300;
         }
     }
 #ifndef __3DS__

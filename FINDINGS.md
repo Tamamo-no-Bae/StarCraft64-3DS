@@ -488,3 +488,22 @@ HW log + save: work/hw7 (log_full.txt, sc64.fla, sc64_custom.dat = the original 
   the purge 80064944 works), texture reload skipping (always reloads), sprite drawing (done by the game's CPU code).
 - Debug (PC): SC_MEMLOG=1, SC_HOG="vi keep", SC_TURBO="vi k" (clock k times faster: 13 game minutes in ~3), SC_RESDUMP=
   "vi group" (BOLT group to res_GGII.bin). 3DS input.txt takes "frame T x y" / "frame U" like the PC scripts.
+
+## Eleventh hardware report (2026-12-31): portraits, Brood War wireframes, current StarCraft as import source
+- ROM portrait table: byte 800C6ABC[unit type] = portrait + 1 (0 = none), resource 0x1600 + portrait. 0x18 Adjutant,
+  0x0A Aldaris, 0x40 Overmind (the tenth report's 0x2A = Fenix, 0x43 = chrysalis were wrong). os.c loads the one the
+  layout asks for (g_romport_want / _have); buildings without an entry get their race's advisor.
+- Whole PC units.dat is in RAM (e.g. 800CA398 whatSoundStart, 800CA8D0 yesSoundStart). 8002609C(type, count) picks a
+  "what" line, 80026048(type) a "yes" line; both end in 8007A670(unit, len, alert, 17), what is left of the PC game's
+  talking-portrait call (only the alert part does something on the N64). Replaced in game_patches.c: same behaviour +
+  g_talk_unit. len = compressed bytes of the line (~4500/s). Groups ("Units: n", no portrait on the N64) show the
+  selected unit that spoke last, else the first.
+- portrait.dat (tools/make_portraits.py): 40x37 CI8 clips, 4 idle + 3 talking per portrait, 10 fps; the layout reads one
+  clip (~15 KB) at a time from the SD card on the screen thread. Making unit: u16 unit+148+2*[unit+160].
+- The beta's wirefram.grp has the word "BLANK" for the Brood War units; retail / current have all (Aldaris: BLANK everywhere).
+- tools/casc.py: CASC of StarCraft 1.18+: .build.info -> build config -> encoding (BLTE) -> .idx -> data.NNN; root = text
+  "name|content key". Original graphics are under sd/ (portraits .webm 60x56, consoles / glue .dds 640 wide); the same
+  names outside sd/ are the Remastered ones (never used). unit/wirefram/wirefram.grp, arr/*, *.wpe, twire.pcx are the
+  classic files. Briefing rooms identical to the retail MPQ's. statwire tables: same 120 bytes in every StarCraft.exe
+  (found by pattern). tools/pcdata.py = one reader for CASC / MPQ folders.
+- Debug (PC): SC_TALKLOG=1, SC_SHOWUNIT="vi" (every unit type's wireframe + portrait, 10 retraces each).

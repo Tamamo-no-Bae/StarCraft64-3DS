@@ -7,6 +7,7 @@
  *   minimap frame with the 3DS buttons drawn on its arrows (X/Y/A/B = C-up/left/right/down) and the hotkeys
  *   under it, the selected unit's wireframe in the info panel.
  * Pixels are N64 RGBA5551, row-major. */
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include "rec.h"
@@ -330,26 +331,96 @@ static void draw_wire(uint16_t *top, int ut, uint32_t unit, int ox, int oy, int 
         #undef TXT_X
     }
 }
-/* buildings: the N64 shows text only, the PC game the race's advisor.  Their portraits are in the ROM (resources 0x16xx,
- * 30x28, loaded by os.c on the game thread), drawn like the N64's unit portraits: grey frame, 1.3x, portrait box */
-uint8_t g_advisor_pic[3][30 * 28]; volatile int g_advisor_ok;
-static void advisor_portrait(uint16_t *top, int type) {
-    int a = type >= 106 && type <= 129 ? 0 : type >= 130 && type <= 153 ? 2 : type >= 154 && type <= 175 ? 1 : -1;   /* PC unit ids */
-    if (a < 0 || !g_advisor_ok) return;
-    for (int y = 0; y < 39; y++) for (int x = 0; x < 42; x++) {
-        int sx = x * 32 / 42 - 1, sy = y * 30 / 39 - 1;
-        uint16_t v = sx < 0 || sy < 0 || sx >= 30 || sy >= 28 ? rgb(107, 115, 123) : (uint16_t)(MEM_HU(0x800A5F30 + 2 * g_advisor_pic[a][sy * 30 + sx]) | 1);
-        top[(184 + y) * 400 + 353 + x] = v;
+/* portrait box: animated PC portraits (portrait.dat, tools/make_portraits.py) or the ROM's own (os.c loads them on the
+ * game thread).  Grey frame as the N64's, 42x39 at (353,184). */
+uint8_t g_romport_pic[30 * 28]; volatile int g_romport_want = -1, g_romport_have = -1;
+extern volatile uint32_t g_talk_unit; extern volatile uint64_t g_talk_vi; extern volatile int g_talk_len;
+#define PORT_X 353
+#define PORT_Y 184
+#define PORT_FRAME rgb(107, 115, 123)
+static struct { int state, w, h, n; uint16_t unit[228]; uint8_t *clips, *buf; uint32_t cap; } pdat;   /* state: 0 untried, 1 ok, -1 none */
+static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static void pdat_open(void) {
+    uint8_t h[16 + 456];
+    pdat.state = -1;
+    if (plat_read_at("portrait.dat", 0, h, sizeof h) != sizeof h || memcmp(h, "SCPT", 4) || le32(h + 4) != 1) return;
+    pdat.w = h[8] | h[9] << 8; pdat.h = h[10] | h[11] << 8; pdat.n = h[12] | h[13] << 8;
+    if (pdat.w != 40 || pdat.h != 37 || pdat.n < 1 || pdat.n > 256) return;
+    for (int i = 0; i < 228; i++) pdat.unit[i] = h[16 + 2 * i] | h[17 + 2 * i] << 8;
+    pdat.clips = malloc(pdat.n * 64);
+    if (!pdat.clips || plat_read_at("portrait.dat", sizeof h, pdat.clips, pdat.n * 64) != pdat.n * 64) return;
+    int mx = 0;
+    for (int i = 0; i < pdat.n * 8; i++) { int f = pdat.clips[i * 8 + 4] | pdat.clips[i * 8 + 5] << 8; if (f > mx) mx = f; }
+    if (mx > 64) return;
+    pdat.cap = 512 + mx * 40 * 37; pdat.buf = malloc(pdat.cap);
+    if (pdat.buf) { pdat.state = 1; plat_log("portrait.dat: %d portraits", pdat.n); }
+}
+static void port_frame(uint16_t *top) {
+    uint16_t f = PORT_FRAME;
+    for (int x = 0; x < 42; x++) top[PORT_Y * 400 + PORT_X + x] = top[(PORT_Y + 38) * 400 + PORT_X + x] = f;
+    for (int y = 0; y < 39; y++) top[(PORT_Y + y) * 400 + PORT_X] = top[(PORT_Y + y) * 400 + PORT_X + 41] = f;
+}
+/* 1 = drawn */
+static int pc_portrait(uint16_t *top, int type, int talking) {
+    static int cur = -1, clip, talk_clip; static uint64_t t0; static uint32_t seed = 12345;
+    if (!pdat.state) pdat_open();
+    if (pdat.state != 1 || type < 0 || type >= 228) return 0;
+    int p = pdat.unit[type]; if (p >= pdat.n) return 0;
+    const uint8_t *e = pdat.clips + p * 64;
+    uint64_t now = g_vi_count; int load = 0, nf = 0, ms = 0;
+    if (cur == p) {
+        nf = e[clip * 8 + 4] | e[clip * 8 + 5] << 8; ms = e[clip * 8 + 6] | e[clip * 8 + 7] << 8; if (!ms) ms = 100;
+        load = (now - t0) * 50 / 3 >= (uint64_t)nf * ms || now < t0 || talking != talk_clip;   /* clip over, or starts / stops talking */
     }
+    if (cur != p || load) {
+        int c[4], n = 0, base = talking ? 4 : 0, was = cur == p ? clip : -1;
+        for (int k = 0; k < 4; k++) if (le32(e + (base + k) * 8)) c[n++] = base + k;
+        if (!n) for (int k = 0; k < 8; k++) if (le32(e + k * 8)) { c[0] = k; n = 1; break; }
+        if (!n) return 0;
+        seed = seed * 1103515245u + 12345u + (uint32_t)now;
+        clip = c[!talking && (seed >> 16 & 1) ? 0 : (seed >> 20) % n];   /* idle: mostly the calm first clip */
+        nf = e[clip * 8 + 4] | e[clip * 8 + 5] << 8; ms = e[clip * 8 + 6] | e[clip * 8 + 7] << 8; if (!ms) ms = 100;
+        int sz = 512 + nf * 40 * 37;
+        if (clip != was) {
+            cur = -1;
+            if (nf < 1 || plat_read_at("portrait.dat", le32(e + clip * 8), pdat.buf, sz) != sz) { plat_log("portrait.dat: read failed"); pdat.state = -1; return 0; }
+        }
+        cur = p; t0 = now; talk_clip = talking;
+    }
+    int f = (int)((now - t0) * 50 / 3 / ms); if (f >= nf) f = nf - 1;
+    const uint8_t *pal = pdat.buf, *s = pdat.buf + 512 + f * 40 * 37;
+    port_frame(top);
+    for (int y = 0; y < 37; y++) { uint16_t *d = top + (PORT_Y + 1 + y) * 400 + PORT_X + 1; for (int x = 0; x < 40; x++, s++) d[x] = pal[*s * 2] | pal[*s * 2 + 1] << 8; }
+    return 1;
+}
+static void rom_portrait(uint16_t *top, int type) {
+    int id = type >= 0 && type < 228 ? MEM_BU(0x800C6ABC + type) - 1 : -1;   /* the game's table: unit type -> portrait + 1 */
+    if (id < 0) id = type >= 106 && type <= 129 ? 0x18 : type >= 130 && type <= 153 ? 0x40 : type >= 154 && type <= 175 ? 0x0A : -1;   /* buildings: Adjutant, Overmind, Aldaris */
+    if (id < 0) return;
+    g_romport_want = id;
+    if (g_romport_have != id) return;
+    port_frame(top);
+    for (int y = 0; y < 37; y++) for (int x = 0; x < 40; x++)
+        top[(PORT_Y + 1 + y) * 400 + PORT_X + 1 + x] = MEM_HU(0x800A5F30 + 2 * g_romport_pic[y * 28 / 37 * 30 + x * 30 / 40]) | 1;
 }
 /* the console's info panel (centre screen 130..340 x 160..236) and portrait box (352..396 x 182..236):
  * wireframe + hit points left, the N64 status text (name / building lines) and upgrade icons right */
 static void info_panel(uint16_t *top, uint32_t fb, int w, const uint16_t *u, int race) {
     (void)race;
-    int ut = MEM_HU(0x800FD0B0), single, n = 0;
-    { int p = MEM_BU(0x800A5B0E) & 3; for (int i = 0; i < 18; i++) n += MEM_WU(0x800C0C00 + p * 0x48 + i * 4) != 0; }   /* selection */
+    int ut = MEM_HU(0x800FD0B0), single, n = 0; uint32_t who = 0, talker = g_talk_unit;
+    { int p = MEM_BU(0x800A5B0E) & 3;
+      for (int i = 0; i < 18; i++) { uint32_t su = MEM_WU(0x800C0C00 + p * 0x48 + i * 4); if (su) { n++; if (!who || su == talker) who = su; } } }   /* selection; the speaker, else the first */
     single = n <= 1;
     uint32_t unit = MEM_WU(0x800FD110);
+#ifndef __3DS__
+    {   /* debug: SC_SHOWUNIT="vi": from that retrace every unit type in turn, 10 retraces each */
+        static long sv = -1; if (sv < 0) sv = getenv("SC_SHOWUNIT") ? atol(getenv("SC_SHOWUNIT")) : 0;
+        if (sv && (long)g_vi_count >= sv) {
+            int t = (int)(g_vi_count - sv) / 10; char b[8];
+            if (t < 228) { if (t < nwire && wire_ptr[t]) draw_wire(top, t, 0, 134, 160, 80); if (!pc_portrait(top, t, 0)) rom_portrait(top, t); sprintf(b, "%d", t); put_text(top, 250, 170, b, rgb(255, 255, 255)); return; }
+        }
+    }
+#endif
     if (ut < nwire && wire_ptr[ut] && single) draw_wire(top, ut, unit, 134, 160, 80);
     int tx = single && ut < nwire ? 192 : 136;
     /* portrait: the grey-framed box at (16,25)-(48,56) */
@@ -362,10 +433,21 @@ static void info_panel(uint16_t *top, uint32_t fb, int w, const uint16_t *u, int
       } }
     status_clip = 340;
     blit_status(top, fb, w, u, 16, 13, 120, 25, tx, 162, 100);                 /* name / "Units: n" */
-    if (portrait) { status_clip = 400; blit_status(top, fb, w, u, 16, 25, 49, 56, 353, 184, 130); status_clip = 340; }   /* portrait -> portrait box */
-    else {
-        blit_status(top, fb, w, u, 16, 25, 120, 56, tx, 174, 100);           /* building: its text lines */
-        if (single && (unit >> 23) == 0x100) advisor_portrait(top, MEM_HU(unit + 0x64));
+    if (!portrait) blit_status(top, fb, w, u, 16, 25, 120, 56, tx, 174, 100);           /* building: its text lines */
+    /* whose portrait: the selected unit (a producing building / egg: the unit being made, as the N64 shows), in a group
+     * the unit that spoke last */
+    if (single) who = unit;
+    if ((who >> 23) == 0x100 && (n || portrait)) {
+        int type = MEM_HU(who + 0x64), talking = 0;
+        if (single && portrait && (type == 36 || type == 59 || (type >= 106 && type <= 175))) {
+            int q = MEM_BU(who + 160); type = q < 5 ? MEM_HU(who + 148 + 2 * q) : 228;
+        }
+        else if (who == talker) { int len = g_talk_len / 75; if (len < 60) len = 60; if (len > 150) len = 150;   /* compressed bytes, ~4500 a second -> retraces */
+            talking = g_vi_count - g_talk_vi < (uint64_t)len; }
+        if (!pc_portrait(top, type, talking)) {
+            if (portrait) { status_clip = 400; blit_status(top, fb, w, u, 16, 25, 49, 56, PORT_X, PORT_Y, 130); status_clip = 340; }
+            else rom_portrait(top, type);
+        }
     }
     /* training queue (building producing): a progress bar frame (17..67 x 56..62) and slots 2..5 below it (16..36,
      * 21 px apart from y 64) -> top of the upper screen, between the controls box and the resources */

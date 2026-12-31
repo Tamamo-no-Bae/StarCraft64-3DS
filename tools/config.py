@@ -89,5 +89,6 @@ HLE = {
     0x800287FC: 'meleeSetup',
     0x800338A8: 'restoreGameState',
     0x800333B8: 'saveSlotInfo',   # rt/game_patches.c: map id -> episode/mission/race + custom details
+    0x8007A670: 'talkPortrait',   # rt/game_patches.c: every voice line (unit, duration, alert, kind)
     0x8003E7A4: 'gameInitPlayers',   # rt/game_patches.c: kept custom setup after the player deal
 }

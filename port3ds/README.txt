@@ -20,6 +20,7 @@ Installing
 
 Optional extras (made from your own StarCraft PC files with the tools in tools/, see below):
    sdmc:/3ds/sc64/hud.dat     upper-screen console art + unit wireframes (without it the upper screen is plain)
+   sdmc:/3ds/sc64/portrait.dat  animated unit portraits (without it: the N64's still portraits)
    sdmc:/3ds/sc64/brief.dat   Protoss and Zerg briefing rooms (the N64 only has the Terran room)
 
 
@@ -63,15 +64,21 @@ Menus:
 
 Tools (tools/, Python 3 with Pillow: pip install pillow)
 -----
-   python tools/make_hud.py hud.dat "C:/path/to/StarcraftBeta/StarDat.mpq"
-       Upper-screen art from the StarCraft beta: needs its StarDat.mpq and its StarCraft.exe in the same
-       folder (the wireframe colour tables are read from that exe).
-   python tools/make_brief.py brief.dat "C:/Program Files/BroodWar/StarDat.mpq"
-       Protoss / Zerg briefing rooms from the retail StarCraft (Brood War) StarDat.mpq.
+   <StarCraft> below is the folder of your StarCraft: the current one from Battle.net (for example
+   "C:/Program Files (x86)/StarCraft"), an older retail version, or the beta.  Only the original
+   graphics are read, not the Remastered ones.  Copy the files made to sdmc:/3ds/sc64/.
+
+   python tools/make_hud.py hud.dat <StarCraft>
+       Upper-screen console art and unit wireframes.  The beta has no Brood War wireframes: to keep its
+       console art, add a second, newer folder:  make_hud.py hud.dat <beta> <StarCraft>
+   python tools/make_portraits.py portrait.dat <StarCraft>
+       Animated unit portraits.  Also needs:  pip install imageio-ffmpeg
+   python tools/make_brief.py brief.dat <StarCraft>
+       Protoss / Zerg briefing rooms (not in the beta).
    python tools/save_tool.py unlock sc64.fla
        Unlocks every mission of all six episodes in a save (the game must have saved once, i.e. been
        run to the main menu; a backup .bak is written).
-   mpq.py is the MPQ reader the first two use.
+   pcdata.py, casc.py and mpq.py read the PC game's files for the first three.
 
 Copy the made .dat files to sdmc:/3ds/sc64/.
 

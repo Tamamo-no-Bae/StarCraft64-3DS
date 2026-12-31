@@ -24,8 +24,9 @@ Made for and tested on the old 3DS. The New 3DS has not been tested. Single play
 3. Start it from the Homebrew Launcher.
 
 `SC64_3DS_<date>.zip` in the same release also has the readme and the player tools. With those and your own StarCraft
-PC files you can add console art and unit wireframes to the upper screen (`hud.dat`) and Protoss / Zerg briefing rooms
-(`brief.dat`). Both are optional.
+PC files you can add console art and unit wireframes to the upper screen (`hud.dat`), animated unit portraits
+(`portrait.dat`) and Protoss / Zerg briefing rooms (`brief.dat`). All optional. The current StarCraft from Battle.net
+works as the source, and so do older versions; only the original graphics are used, not the Remastered ones.
 
 ## Controls
 

@@ -1,7 +1,7 @@
 """Build the release zips: release/SC64_3DS_<date>.zip and release/SC64_3DS_<date>_source.zip
 
 Player zip: sc64.3dsx, README.txt, tools/ (make_hud.py, make_brief.py, save_tool.py, mpq.py).
-No game data: no ROM, no hud.dat / brief.dat (made by the player from their own StarCraft PC files).
+No game data: no ROM, no hud.dat / portrait.dat / brief.dat (made by the player from their own StarCraft PC files).
 Source zip: rt/, port3ds/ (Makefile, icon), tools/*.py; never gen/ (translated from the ROM) or orig/.
 
 usage: python tools/make_release.py [date]
@@ -15,7 +15,7 @@ import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAYER_TOOLS = ['make_hud.py', 'make_brief.py', 'save_tool.py', 'mpq.py']
+PLAYER_TOOLS = ['make_hud.py', 'make_portraits.py', 'make_brief.py', 'save_tool.py', 'pcdata.py', 'casc.py', 'mpq.py']
 
 
 def main():
