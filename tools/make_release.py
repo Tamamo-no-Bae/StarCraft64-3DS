@@ -15,7 +15,7 @@ import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAYER_TOOLS = ['make_hud.py', 'make_portraits.py', 'make_brief.py', 'save_tool.py', 'pcdata.py', 'casc.py', 'mpq.py']
+PLAYER_TOOLS = ['make_all.py', 'make_hud.py', 'make_portraits.py', 'make_brief.py', 'save_tool.py', 'pcdata.py', 'casc.py', 'mpq.py']
 
 
 def main():

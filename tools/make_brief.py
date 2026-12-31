@@ -4,7 +4,8 @@ The N64 version only has the Terran briefing room (a darker repaint of glue\\Pal
 PC rooms glue\\PalRp (Protoss) and glue\\PalRz (Zerg) for those episodes, with the N64 room's tone curve applied
 (measured against PalRt: the N64 room is about the PC luminance minus 48, hue kept).
 
-usage: python tools/make_brief.py <out/brief.dat> <StarCraft>
+usage: python tools/make_brief.py [out/brief.dat] [<StarCraft>]
+  Without <StarCraft> the installed one is found, or asked for.
   <StarCraft> = install folder of the current StarCraft / Remastered or an older retail version, or a StarDat.mpq
   (the StarCraft beta has no briefing rooms)
 
@@ -22,9 +23,11 @@ BLACK = 40   # N64 tone: L' = max(0, L - BLACK) (measured 48; a little lighter s
 
 
 def main():
-    if len(sys.argv) < 3: raise SystemExit(__doc__)
-    out = sys.argv[1]
-    src = pcdata.open_source(sys.argv[2])
+    if sys.argv[1:2] in (['-h'], ['--help']): raise SystemExit(__doc__)
+    make(sys.argv[1] if len(sys.argv) > 1 else 'brief.dat', pcdata.open_source(sys.argv[2] if len(sys.argv) > 2 else None))
+
+
+def make(out, src):
     data = bytearray(b'SCBR' + struct.pack('<II', 1, 2))
     prev = Image.new('RGB', (640, 960))
     for i, room in enumerate(('palrp', 'palrz')):

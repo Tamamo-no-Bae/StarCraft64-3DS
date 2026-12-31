@@ -1,8 +1,8 @@
 """Build hud.dat (upper-screen console art + unit wireframes) from the player's own StarCraft PC files.
 
-usage: python tools/make_hud.py <out/hud.dat> <StarCraft> [<StarCraft for the wireframes>]
-  <StarCraft> = install folder of any version (current StarCraft / Remastered, older retail, beta) or a StarDat.mpq.
-  The beta has no Brood War wireframes: to keep its console art, name a second, newer install for the wireframes.
+usage: python tools/make_hud.py [out/hud.dat] [<StarCraft> [<StarCraft for the wireframes>]]
+  Without <StarCraft> the installed one is found, or asked for.  <StarCraft> = install folder of any version (current StarCraft / Remastered, older retail, beta) or a StarDat.mpq.
+  The beta has no Brood War wireframes: they are taken from a newer install, if there is one.
 
 hud.dat (little endian):
   'SCHD' u32 version=4
@@ -69,10 +69,27 @@ def exe_tables(src):
 
 
 def main():
-    if len(sys.argv) < 3: raise SystemExit(__doc__)
-    out = sys.argv[1]
-    src = pcdata.open_source(sys.argv[2])
-    wsrc = pcdata.open_source(sys.argv[3]) if len(sys.argv) > 3 else src
+    if sys.argv[1:2] in (['-h'], ['--help']): raise SystemExit(__doc__)
+    out = sys.argv[1] if len(sys.argv) > 1 else 'hud.dat'
+    src = pcdata.open_source(sys.argv[2] if len(sys.argv) > 2 else None)
+    make(out, src, pcdata.open_source(sys.argv[3]) if len(sys.argv) > 3 else None)
+
+
+def blank(img):   # units without a wireframe: the word "BLANK" in the corner
+    used = [y for y, row in enumerate(img) if any(row)]
+    return not used or max(used) < 16
+
+
+def make(out, src, wsrc=None):
+    if wsrc is None:
+        wsrc = src
+        if blank(grp_frames(src.need('unit/wirefram/wirefram.grp'))[34][2]):   # Medic: the beta
+            newer = pcdata.find_install()
+            if newer:
+                print('no Brood War wireframes in %s: taking the wireframes from %s' % (src.path, newer))
+                wsrc = pcdata.open_source(newer)
+            else:
+                print('note: no Brood War wireframes in', src.path)
     data = bytearray(b'SCHD' + struct.pack('<I', 4))
     previews = []
     for race in 'tpz':
@@ -112,8 +129,7 @@ def main():
     data += struct.pack('<I', len(frames))
     for w, h, img in frames:
         data += struct.pack('<BB', w, h)
-        used = [y for y, row in enumerate(img) if any(row)]
-        if used and max(used) < 16: img = [[0] * w] * h   # units without a wireframe: the word "BLANK" in the corner
+        if blank(img): img = [[0] * w] * h
         for row in img:
             # v3: section codes (PC wireframe palette indices): 1/2 = outline (192/193: the Protoss shield ring),
             # 3..6 = body sections (208..211), 8..11 = Zerg shades (216..219), 7 = anything else

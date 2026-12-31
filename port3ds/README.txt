@@ -64,23 +64,22 @@ Menus:
 
 Tools (tools/, Python 3 with Pillow: pip install pillow)
 -----
-   <StarCraft> below is the folder of your StarCraft: the current one from Battle.net (for example
-   "C:/Program Files (x86)/StarCraft"), an older retail version, or the beta.  Only the original
-   graphics are read, not the Remastered ones.  Copy the files made to sdmc:/3ds/sc64/.
-
-   python tools/make_hud.py hud.dat <StarCraft>
-       Upper-screen console art and unit wireframes.  The beta has no Brood War wireframes: to keep its
-       console art, add a second, newer folder:  make_hud.py hud.dat <beta> <StarCraft>
-   python tools/make_portraits.py portrait.dat <StarCraft>
-       Animated unit portraits.  Also needs:  pip install imageio-ffmpeg
-   python tools/make_brief.py brief.dat <StarCraft>
-       Protoss / Zerg briefing rooms (not in the beta).
+   python tools/make_all.py
+       Makes hud.dat, portrait.dat and brief.dat from your StarCraft PC files; copy them to
+       sdmc:/3ds/sc64/.  The portraits also need:  pip install imageio-ffmpeg
+       The original StarCraft with Brood War is a free download from Battle.net and is all you need:
+       only the original graphics are read, never the Remastered ones.
+       The installed game is found by itself.  If not, you are asked for its folder; it can also be
+       given:  python tools/make_all.py "D:/Games/StarCraft"
+       Older retail versions work too, and so does the beta (its own console art, no briefing rooms).
+   python tools/make_hud.py [hud.dat] [folder]            upper-screen console art + unit wireframes
+   python tools/make_portraits.py [portrait.dat] [folder] animated unit portraits
+   python tools/make_brief.py [brief.dat] [folder]        Protoss / Zerg briefing rooms
+       The same, one file at a time.
    python tools/save_tool.py unlock sc64.fla
        Unlocks every mission of all six episodes in a save (the game must have saved once, i.e. been
        run to the main menu; a backup .bak is written).
-   pcdata.py, casc.py and mpq.py read the PC game's files for the first three.
-
-Copy the made .dat files to sdmc:/3ds/sc64/.
+   pcdata.py, casc.py and mpq.py find and read the PC game's files for these.
 
 
 Notes

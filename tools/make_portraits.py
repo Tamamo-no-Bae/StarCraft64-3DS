@@ -1,6 +1,7 @@
 """Build portrait.dat (animated unit portraits for the upper screen) from the player's own StarCraft PC files.
 
-usage: python tools/make_portraits.py <out/portrait.dat> <StarCraft>
+usage: python tools/make_portraits.py [out/portrait.dat] [<StarCraft>]
+  Without <StarCraft> the installed one is found, or asked for.
   <StarCraft> = install folder of any version, or a StarDat.mpq.  Always the original portraits, not the redrawn
   (Remastered) ones.  The beta has no Brood War units.
   Needs ffmpeg for the video clips: pip install imageio-ffmpeg   (or an ffmpeg on the PATH)
@@ -78,10 +79,12 @@ def convert(ff, data, ext, tmp, key):
 
 
 def main():
-    if len(sys.argv) < 3:
+    if sys.argv[1:2] in (['-h'], ['--help']):
         raise SystemExit(__doc__)
-    out = sys.argv[1]
-    src = pcdata.open_source(sys.argv[2])
+    make(sys.argv[1] if len(sys.argv) > 1 else 'portrait.dat', pcdata.open_source(sys.argv[2] if len(sys.argv) > 2 else None))
+
+
+def make(out, src):
     ff = ffmpeg()
     names = tbl(src.need('arr/portdata.tbl'))
     pd = src.need('arr/portdata.dat')

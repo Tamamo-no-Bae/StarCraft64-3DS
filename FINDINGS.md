@@ -507,3 +507,7 @@ HW log + save: work/hw7 (log_full.txt, sc64.fla, sc64_custom.dat = the original 
   classic files. Briefing rooms identical to the retail MPQ's. statwire tables: same 120 bytes in every StarCraft.exe
   (found by pattern). tools/pcdata.py = one reader for CASC / MPQ folders.
 - Debug (PC): SC_TALKLOG=1, SC_SHOWUNIT="vi" (every unit type's wireframe + portrait, 10 retraces each).
+- Finding the PC install (tools/pcdata.py): Battle.net's %ProgramData%/Battle.net/Agent/product.db (protobuf, paths are
+  length-prefixed strings) is the reliable record; on the dev PC the registry has no path for it (Blizzard
+  Entertainment\Starcraft exists without InstallPath). Then the registry, common folders, else the user is asked.
+  tools/make_all.py makes all three files.

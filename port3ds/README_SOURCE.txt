@@ -25,4 +25,4 @@ Layout
    rt/game_patches.c     game-function replacements (custom-game saves, load list, init)
    rt/plat_3ds.c         3DS platform layer; plat_win.c the PC one
    tools/config.py       recompiler settings (function seeds, replaced (HLE) functions)
-   tools/make_hud.py, make_portraits.py, make_brief.py, save_tool.py, pcdata.py, casc.py, mpq.py: player tools (see README.txt)
+   tools/make_all.py, make_hud.py, make_portraits.py, make_brief.py, save_tool.py, pcdata.py, casc.py, mpq.py: player tools (see README.txt)

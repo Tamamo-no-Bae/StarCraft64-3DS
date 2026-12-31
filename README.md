@@ -25,8 +25,11 @@ Made for and tested on the old 3DS. The New 3DS has not been tested. Single play
 
 `SC64_3DS_<date>.zip` in the same release also has the readme and the player tools. With those and your own StarCraft
 PC files you can add console art and unit wireframes to the upper screen (`hud.dat`), animated unit portraits
-(`portrait.dat`) and Protoss / Zerg briefing rooms (`brief.dat`). All optional. The current StarCraft from Battle.net
-works as the source, and so do older versions; only the original graphics are used, not the Remastered ones.
+(`portrait.dat`) and Protoss / Zerg briefing rooms (`brief.dat`). All optional: run `python tools/make_all.py` and copy
+the three files to `sdmc:/3ds/sc64/`. It finds the installed game, or asks for its folder.
+
+The original StarCraft with Brood War is a free download from Battle.net and is all you need. Only the original graphics
+are used, not the Remastered ones. Older versions work too.
 
 ## Controls
 
