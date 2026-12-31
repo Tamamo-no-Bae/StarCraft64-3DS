@@ -10,7 +10,7 @@ Never run this while the user plays in this Azahar copy (it kills it).
 import os, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AZ = os.path.join(ROOT, 'tools', 'azahar', 'azahar-windows-msvc-2127.1')
+AZ = os.path.join(ROOT, 'tools', 'azahar', 'azahar-windows-msvc-2127.1.1')
 EXE = os.path.join(AZ, 'azahar.exe')
 SD = os.path.join(AZ, 'user', 'sdmc', '3ds', 'sc64')
 
